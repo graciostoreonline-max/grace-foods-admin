@@ -17,15 +17,42 @@ export default function AdminLayout({
     const token = localStorage.getItem("token");
     if (!token) {
       router.replace("/login");
-    } else {
-      setAuthorized(true);
-      // Close sidebar by default on mobile
-      if (typeof window !== 'undefined' && window.innerWidth < 768) {
-        setSidebarOpen(false);
+      return;
+    }
+
+    // Check if JWT is expired before making any API call
+    try {
+      const payload = JSON.parse(atob(token.split(".")[1]));
+      if (payload.exp && Date.now() >= payload.exp * 1000) {
+        // Token expired — clear and redirect to login
+        localStorage.removeItem("token");
+        router.replace("/login");
+        return;
       }
+    } catch {
+      // Malformed token — clear and redirect to login
+      localStorage.removeItem("token");
+      router.replace("/login");
+      return;
+    }
+
+    setAuthorized(true);
+    // Close sidebar by default on mobile
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setSidebarOpen(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Listen for 401 events dispatched by any component (jwt expired mid-session)
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      localStorage.removeItem("token");
+      router.replace("/login");
+    };
+    window.addEventListener("auth:expired", handleUnauthorized);
+    return () => window.removeEventListener("auth:expired", handleUnauthorized);
+  }, [router]);
 
   if (authorized === null || authorized === false) {
     return <div style={{ background: "#0f0f13", height: "100vh" }} />;

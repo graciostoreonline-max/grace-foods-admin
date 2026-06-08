@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
+import { authFetch } from "@/lib/authFetch";
 
 /* ─── Types ─────────────────────────────────────────── */
 type SizeEntry = { size: string; stock: string; price: string };
@@ -41,8 +42,6 @@ const toBase64 = (file: File): Promise<string> =>
     r.readAsDataURL(file);
   });
 
-const token = () => localStorage.getItem("token") || "";
-
 /* ─── Main Component ─────────────────────────────────── */
 export default function Products() {
   const [products, setProducts]     = useState<Product[]>([]);
@@ -65,8 +64,7 @@ export default function Products() {
 
   const fetchProducts = useCallback(async () => {
     try {
-      const authToken = token();
-      const res = await fetch(`${api}/product`, { headers: { Authorization: authToken } });
+      const res = await authFetch(`${api}/product`);
       const data = await res.json();
       if (data.products) setProducts(data.products);
     } catch (e) { console.error(e); }
@@ -199,9 +197,9 @@ export default function Products() {
         : `${api}/product/add`;
       const method = editId ? "PUT" : "POST";
 
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
-        headers: { "Content-Type": "application/json", Authorization: token() },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const data = await res.json();
@@ -242,8 +240,8 @@ export default function Products() {
   /* ── Delete ── */
   const remove = async (id: string) => {
     if (!confirm("Delete this product?")) return;
-    const res = await fetch(`${api}/product/delete/${id}`, {
-      method: "DELETE", headers: { Authorization: token() },
+    const res = await authFetch(`${api}/product/delete/${id}`, {
+      method: "DELETE",
     });
     if (res.ok) setProducts(prev => prev.filter(p => p._id !== id));
   };

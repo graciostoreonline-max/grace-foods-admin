@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
         protocol: "https",
         hostname: "res.cloudinary.com",
       },
+      {
+        // Allow unsplash images used in dev/testing
+        protocol: "https",
+        hostname: "images.unsplash.com",
+      },
     ],
   },
 };

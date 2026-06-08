@@ -14,7 +14,21 @@ export default function LoginPage() {
   useEffect(() => {
     const token = localStorage.getItem("token");
     if (token) {
-      router.replace("/admin/categories");
+      // Only redirect if the token is not expired
+      try {
+        const payload = JSON.parse(atob(token.split(".")[1]));
+        if (payload.exp && Date.now() >= payload.exp * 1000) {
+          // Expired — remove it and show login
+          localStorage.removeItem("token");
+          setChecking(false);
+          return;
+        }
+        router.replace("/admin/categories");
+      } catch {
+        // Malformed token — remove and show login
+        localStorage.removeItem("token");
+        setChecking(false);
+      }
     } else {
       setChecking(false);
     }

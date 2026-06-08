@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, ReactNode } from "react";
 import Image from "next/image";
+import { authFetch } from "@/lib/authFetch";
 
 type Banner = {
   _id?: string;
@@ -22,7 +23,9 @@ export default function Banners() {
     { desktopImage: "", mobileImage: "", isActive: true, tag: "", headline: "", subheadline: "", align: "left" },
   ]);
   const [loading, setLoading] = useState(false);
-  const api = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001/api'; 
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5001/api"; 
 
   const fetchBanners = useCallback(async () => {
     try {
@@ -31,19 +34,27 @@ export default function Banners() {
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
-      if (data.banners && data.banners.length > 0) {
-        // Pad or trim to exactly 3 banners
-        const fetchedBanners = data.banners;
-        const newBanners = [
-          { tag: "", headline: "", subheadline: "", align: "left", ...fetchedBanners[0] } || { desktopImage: "", mobileImage: "", isActive: true, tag: "", headline: "", subheadline: "", align: "left" },
-          { tag: "", headline: "", subheadline: "", align: "left", ...fetchedBanners[1] } || { desktopImage: "", mobileImage: "", isActive: true, tag: "", headline: "", subheadline: "", align: "left" },
-          { tag: "", headline: "", subheadline: "", align: "left", ...fetchedBanners[2] } || { desktopImage: "", mobileImage: "", isActive: true, tag: "", headline: "", subheadline: "", align: "left" },
-        ];
-        setBanners(newBanners);
-      }
+
+      const defaultBanner = {
+        desktopImage: "",
+        mobileImage: "",
+        isActive: true,
+        tag: "",
+        headline: "",
+        subheadline: "",
+        align: "left",
+      };
+
+      const fetchedBanners = Array.isArray(data.banners) ? data.banners : [];
+      const newBanners = [
+        { ...defaultBanner, ...(fetchedBanners[0] || {}) },
+        { ...defaultBanner, ...(fetchedBanners[1] || {}) },
+        { ...defaultBanner, ...(fetchedBanners[2] || {}) },
+      ];
+
+      setBanners(newBanners);
     } catch (err) {
       console.error("Failed to fetch banners:", err);
-      // Optional: alert("Could not connect to the backend server.");
     }
   }, [api]);
 
@@ -87,22 +98,31 @@ export default function Banners() {
 
   const saveBanners = async () => {
     setLoading(true);
+    setSaved(false);
+    setSaveError("");
     try {
-      const authToken = localStorage.getItem("token") || "";
-      const res = await fetch(`${api}/banner/bulk`, {
+      const res = await authFetch(`${api}/banner/bulk`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: authToken },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ banners }),
       });
+
+      // 401 — authFetch already dispatched auth:expired, layout will redirect
+      if (res.status === 401) return;
+
       if (res.ok) {
-        alert("Banners updated successfully!");
+        setSaved(true);
+        setTimeout(() => setSaved(false), 3000);
         fetchBanners();
       } else {
         const data = await res.json();
-        alert(data.error || "Failed to update banners");
+        setSaveError(data.error || "Failed to update banners");
+        setTimeout(() => setSaveError(""), 4000);
       }
     } catch (err) {
       console.error(err);
+      setSaveError("Network error. Is the backend running?");
+      setTimeout(() => setSaveError(""), 4000);
     } finally {
       setLoading(false);
     }
@@ -144,7 +164,19 @@ export default function Banners() {
         .banner-slot { padding: 24px; margin-bottom: 24px; }
         .banner-images-container { display: flex; gap: 24px; flex-wrap: wrap; margin-top: 16px; }
         .image-box { flex: 1; min-width: 280px; border: 1px dashed #2a2a35; border-radius: 8px; padding: 16px; text-align: center; position: relative; }
-        .preview-img { width: 100%; height: 160px; object-fit: cover; border-radius: 6px; }
+        .desktop-box { }
+        .mobile-box { }
+        .preview-wrapper { position: relative; margin-top: 12px; width: 100%; overflow: hidden; border-radius: 6px; }
+        .desktop-preview { aspect-ratio: 1920/800; max-height: 360px; }
+        .mobile-preview { aspect-ratio: 800/1200; max-height: 360px; }
+        .preview-img { border-radius: 6px; }
+
+        @media (min-width: 1024px) {
+          .banner-images-container { align-items: flex-start; }
+          .desktop-box { flex: 2; }
+          .mobile-box { flex: 1; max-width: 420px; }
+          .desktop-preview { max-height: 540px; }
+        }
         .remove-btn { position: absolute; top: 24px; right: 24px; background: rgba(0,0,0,0.6); color: white; border: none; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; font-size: 12px; display: flex; align-items: center; justify-content: center; }
         .remove-btn:hover { background: #ef4444; }
         .text-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-top: 20px; padding-top: 20px; border-top: 1px solid #1e1e2e; }
@@ -160,9 +192,21 @@ export default function Banners() {
           <h1 style={{ fontFamily: "'Syne', sans-serif", fontSize: "clamp(20px, 5vw, 26px)", fontWeight: 800, color: "#e8e8f0", margin: 0 }}>Manage Banners</h1>
           <p style={{ fontSize: 13, color: "#44445a", margin: "4px 0 0 0" }}>Upload exactly 3 banners for the homepage hero slider.</p>
         </div>
-        <button className="btn-primary" onClick={saveBanners} disabled={loading}>
-          {loading ? "Saving..." : "Save All Banners"}
-        </button>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
+          {saved && (
+            <div style={{ background: "#16a34a20", color: "#4ade80", border: "1px solid #16a34a40", borderRadius: 8, padding: "8px 14px", fontSize: 13, fontWeight: 500 }}>
+              ✓ Banners saved successfully
+            </div>
+          )}
+          {saveError && (
+            <div style={{ background: "#ef444420", color: "#ef4444", border: "1px solid #ef444440", borderRadius: 8, padding: "8px 14px", fontSize: 13 }}>
+              {saveError}
+            </div>
+          )}
+          <button className="btn-primary" onClick={saveBanners} disabled={loading}>
+            {loading ? "Saving..." : "Save All Banners"}
+          </button>
+        </div>
       </div>
 
       {/* 3 Banner Slots */}
@@ -173,11 +217,11 @@ export default function Banners() {
             
             <div className="banner-images-container">
               {/* Desktop */}
-              <div className="image-box">
+              <div className="image-box desktop-box">
                 <Field label="Desktop Image (1920x800px)">
                   {banner.desktopImage ? (
-                    <div style={{ position: "relative", marginTop: "12px" }}>
-                      <Image src={banner.desktopImage} alt="Desktop" width={400} height={160} className="preview-img" unoptimized style={{ width: 'auto', height: 160 }} />
+                    <div className="preview-wrapper desktop-preview">
+                      <Image src={banner.desktopImage} alt="Desktop" fill unoptimized style={{ objectFit: 'cover' }} />
                       <button className="remove-btn" onClick={() => removeImage(index, "desktop")}>✕</button>
                     </div>
                   ) : (
@@ -190,11 +234,11 @@ export default function Banners() {
               </div>
 
               {/* Mobile */}
-              <div className="image-box">
+              <div className="image-box mobile-box">
                 <Field label="Mobile Image (800x1200px)">
                   {banner.mobileImage ? (
-                    <div style={{ position: "relative", marginTop: "12px" }}>
-                      <Image src={banner.mobileImage} alt="Mobile" width={200} height={160} className="preview-img" style={{ objectFit: 'contain', width: 'auto', height: 160 }} unoptimized />
+                    <div className="preview-wrapper mobile-preview">
+                      <Image src={banner.mobileImage} alt="Mobile" fill unoptimized style={{ objectFit: 'contain' }} />
                       <button className="remove-btn" onClick={() => removeImage(index, "mobile")}>✕</button>
                     </div>
                   ) : (
@@ -265,4 +309,5 @@ function Field({ label, children }: FieldProps) {
       {children}
     </div>
   );
+  
 }

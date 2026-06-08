@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, ReactNode } from "react";
 import Image from "next/image";
+import { authFetch } from "@/lib/authFetch";
 
 type Category = { _id: string; name: string; image?: string };
 
@@ -36,8 +37,8 @@ export default function Categories() {
   const [name, setName] = useState("");
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState("");
   const api = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001/api';
-  const token = () => localStorage.getItem("token") || "";
 
   const fetchCategories = useCallback(async () => {
     try {
@@ -56,6 +57,7 @@ export default function Categories() {
     setEditId(null);
     setName("");
     setImagePreview(null);
+    setModalError("");
     setShowModal(true);
   };
 
@@ -63,6 +65,7 @@ export default function Categories() {
     setEditId(c._id);
     setName(c.name);
     setImagePreview(c.image || null);
+    setModalError("");
     setShowModal(true);
   };
 
@@ -76,18 +79,19 @@ export default function Categories() {
   const save = async () => {
     if (!name.trim()) return;
     setSaving(true);
+    setModalError("");
     try {
       if (editId) {
         const updatePayload: Record<string, unknown> = { name, description: "Updated from Admin" };
         if (imagePreview && imagePreview.startsWith("data:image")) {
           updatePayload.image = imagePreview;
         }
-        const authToken = token();
-        const res = await fetch(`${api}/category/${editId}`, {
+        const res = await authFetch(`${api}/category/${editId}`, {
           method: "PUT",
-          headers: { "Content-Type": "application/json", Authorization: authToken },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ category: updatePayload }),
         });
+        if (res.status === 401) return;
         const data = await res.json();
         if (data.success) {
           setCategories(prev => prev.map(c =>
@@ -95,17 +99,15 @@ export default function Categories() {
               ? { ...c, name, image: imagePreview && !imagePreview.startsWith("data:") ? imagePreview : c.image }
               : c
           ));
-          // refetch to get the new cloudinary URL
           fetchCategories();
           setShowModal(false);
         } else {
-          alert((data.error || "Failed to save.") + (data.message ? "\n\n" + data.message : ""));
+          setModalError(data.error || "Failed to save.");
         }
       } else {
-        const authToken = token();
-        const res = await fetch(`${api}/category/add`, {
+        const res = await authFetch(`${api}/category/add`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: authToken },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             name,
             description: "Added from Admin",
@@ -113,29 +115,29 @@ export default function Categories() {
             image: imagePreview || undefined,
           }),
         });
+        if (res.status === 401) return;
         const data = await res.json();
         if (data.success) {
           setCategories(prev => [...prev, data.category]);
           setShowModal(false);
         } else {
-          alert((data.error || "Failed to save.") + (data.message ? "\n\n" + data.message : ""));
+          setModalError(data.error || "Failed to save.");
         }
       }
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); setModalError("Network error."); }
     finally { setSaving(false); }
   };
 
   const remove = async (id: string) => {
     if (!confirm("Delete this category?")) return;
     try {
-      const authToken = token();
-      const res = await fetch(`${api}/category/delete/${id}`, {
+      const res = await authFetch(`${api}/category/delete/${id}`, {
         method: "DELETE",
-        headers: { Authorization: authToken },
       });
+      if (res.status === 401) return;
       const data = await res.json();
       if (data.success) setCategories(prev => prev.filter(c => c._id !== id));
-      else alert(data.error || "Failed to delete.");
+      else console.error(data.error || "Failed to delete.");
     } catch (e) { console.error(e); }
   };
 
@@ -180,6 +182,12 @@ export default function Categories() {
             <div style={{ fontFamily: "'Syne',sans-serif", fontSize: 18, fontWeight: 700, color: "#e8e8f0", marginBottom: 20 }}>
               {editId ? "Edit Category" : "New Category"}
             </div>
+
+            {modalError && (
+              <div style={{ background: "#ef444420", color: "#ef4444", border: "1px solid #ef444440", borderRadius: 8, padding: "10px 14px", fontSize: 13, marginBottom: 16 }}>
+                {modalError}
+              </div>
+            )}
 
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <FieldLabel label="Category Name">
